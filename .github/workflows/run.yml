@@ -1,1 +1,56 @@
-
+name: 自动更新
+on:
+  schedule:
+    - cron: '*/5 1-7 * * 1-5'
+    - cron: '30 7 * * 1-5'
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: 生成页面
+        run: |
+          python -c "
+          import requests, re, json, os
+          from datetime import datetime
+          MY_FUNDS = [{'code':'003951','name':'广发半导体设备联接C','label':'半导体设备'},{'code':'014419','name':'东方人工智能主题C','label':'AI算力'},{'code':'017257','name':'华夏半导体材料设备联接C','label':'半导体材料'},{'code':'019242','name':'方正富邦核心优势C','label':'主动成长'},{'code':'019765','name':'永赢先锋半导体智选C','label':'半导体主动'},{'code':'008895','name':'华泰柏瑞质量成长C','label':'主动成长'},{'code':'008984','name':'财通成长优选C','label':'灵活配置'},{'code':'021402','name':'广发科创芯片设计联接C','label':'芯片设计'},{'code':'022364','name':'永赢科技智选C','label':'科技主动'}]
+          WATCH = ['存储芯片','国产算力','半导体','半导体设备材料','CPO光模块','PCB概念']
+          def g_i():
+            try:
+              r=requests.get('https://hq.sinajs.cn/list=sh000001,sz399001,sz399006,sh000688',timeout=8);r.encoding='gbk';ls=r.text.strip().split('\n');res=[];mp={'sh000001':'上证指数','sz399001':'深证成指','sz399006':'创业板指','sh000688':'科创50'}
+              for l in ls:
+                if not l:continue
+                p=l.split('"');code=p[0].split('_')[-1];v=p[1].split(',')
+                if len(v)<3:continue
+                price=float(v[0]);chg=float(v[1])-price;pct=(chg/price*100) if price else 0
+                res.append({'name':mp.get(code,code),'change':round(pct,2)})
+              return res
+            except:return [{'name':'上证指数','change':0},{'name':'深证成指','change':0},{'name':'创业板指','change':0},{'name':'科创50','change':0}]
+          def g_b():
+            try:
+              r=requests.get('https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=500&po=1&np=1&ut=bd1d9ddb04089788cf9c27a6ad3d4564&fltt=2&invt=2&dect=1&wbp2u=|0|0|0|web&fid=f3&fs=b:MK0650',timeout=8);d=r.json();items=d.get('data',{}).get('diff',[]);boards=[];tm=tins=tb=tr=0
+              for it in items:
+                n=it.get('f14','')
+                if n in WATCH or n.replace('概念','') in WATCH:
+                  boards.append({'name':n,'change':it.get('f3',0),'main_net':it.get('f62',0)/10000})
+                tm+=it.get('f62',0);tins+=it.get('f64',0);tb+=it.get('f184',0);tr+=it.get('f66',0)
+              return boards, {'主力':round(tm/10000),'机构':round(tins/10000),'大户':round(tb/10000),'散户':round(tr/10000)}
+            except:return [], {'主力':0,'机构':0,'大户':0,'散户':0}
+          def g_f():
+            res=[]
+            for f in MY_FUNDS:
+              try:
+                r=requests.get(f'https://fund.eastmoney.com/pingzhongdata/{f[\"code\"]}.js',timeout=8)
+                m=re.search(r'\"fundvaluation\":([0-9.-]+)',r.text)
+                res.append({'code':f['code'],'name':f['name'],'label':f['label'],'estimate':round(float(m.group(1))*100,2) if m else 0})
+              except:res.append({'code':f['code'],'name':f['name'],'label':f['label'],'estimate':0})
+            return res
+          idx=g_i();boards,flow=g_b();funds=g_f();now=datetime.now().strftime('%m月%d日 %H:%M')
+          avg=sum([f['estimate'] for f in funds])/len(funds);up=len([f for f in funds if f['estimate']>0]);down=len([f for f in funds if f['estimate']<0])
+          strong=max(boards,key=lambda x:x['change']) if boards else {'name':'无','change':0};weak=min(boards,key=lambda x:x['change']) if boards else {'name':'无','change':0}
+          h='<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\"><meta name=\"apple-mobile-web-app-title\" content=\"资金监控\"><meta name=\"theme-color\" content=\"#0d266e\"><meta http-equiv=\"refresh\" content=\"90\"><link rel=\"apple-touch-icon\" href=\"data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 100 100\'><rect width=\'100\' height=\'100\' fill=\'%230d266e\'/><text x=\'50\' y=\'68\' font-size=\'48\' text-anchor=\'middle\' fill=\'white\'>📊</text></svg>\"><title>板块资金监控</title><style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;background:#f2f3f7;color:#222;padding:12px;max-width:760px;margin:0 auto;font-size:15px}.hd{background:linear-gradient(135deg,#16305e,#2d5aa8);color:#fff;border-radius:14px;padding:16px;margin-bottom:10px}.hd h1{font-size:19px;margin-bottom:6px}.hd .tm{font-size:12px;opacity:.85}.idx{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.idx span{background:rgba(255,255,255,.14);padding:4px 10px;border-radius:9px;font-size:12px}.idx b.r{color:#ff9b9b}.idx b.g{color:#9fe6bb}.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:
